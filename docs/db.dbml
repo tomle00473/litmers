@@ -1,0 +1,376 @@
+//////////////////////////////////////////////////////
+// Enums
+//////////////////////////////////////////////////////
+// NOTE: Consider migrating to UUID primary keys and timestamptz columns
+// once FR-012 soft-delete recovery windows are implemented in Postgres.
+
+Enum TeamMemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+Enum TeamInviteStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+}
+
+Enum IssuePriority {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+Enum IssueHistoryField {
+  STATUS
+  ASSIGNEE
+  PRIORITY
+  TITLE
+  DUE_DATE
+}
+
+Enum StatusKind {
+  BACKLOG_DEFAULT
+  IN_PROGRESS_DEFAULT
+  DONE_DEFAULT
+  CUSTOM
+}
+
+Enum CredentialType {
+  PASSWORD
+  MAGIC_LINK
+  API_KEY
+}
+
+Enum OAuthProvider {
+  GOOGLE
+  GITHUB
+  MICROSOFT
+}
+
+Enum SessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+Enum AIWorkFeatureType {
+  SUMMARY
+  SUGGESTION
+  LABEL_RECOMMENDATION
+  DUPLICATE_DETECTION
+  COMMENT_SUMMARY
+}
+
+Enum AIRateLimitWindowType {
+  PER_MINUTE
+  PER_DAY
+}
+
+//////////////////////////////////////////////////////
+// Tables
+//////////////////////////////////////////////////////
+
+Table User {
+  id               int        [pk, increment]
+  email            varchar    [not null, unique]
+  passwordHash     varchar    // nullable for Google-only users
+  name             varchar    [not null]
+  profileImageUrl  varchar
+  googleId         varchar    // nullable
+  createdAt        datetime   [not null]
+  updatedAt        datetime   [not null]
+  deletedAt        datetime   // soft delete
+
+  Note: 'Core user table'
+}
+
+Table AuthCredential {
+  id             int            [pk, increment]
+  userId         int            [not null, ref: > User.id]
+  credentialType CredentialType [not null]
+  secretHash     varchar        [not null]
+  secretSalt     varchar        [not null]
+  version        int            [not null, default: 1]
+  revokedAt      datetime
+  createdAt      datetime       [not null]
+  updatedAt      datetime       [not null]
+
+  Indexes {
+    (userId, credentialType) [unique]
+  }
+}
+
+Table OAuthAccount {
+  id                 int            [pk, increment]
+  userId             int            [not null, ref: > User.id]
+  provider           OAuthProvider  [not null]
+  providerAccountId  varchar        [not null]
+  accessToken        varchar
+  refreshToken       varchar
+  scopes             varchar
+  expiresAt          datetime
+  createdAt          datetime       [not null]
+  updatedAt          datetime       [not null]
+
+  Indexes {
+    (provider, providerAccountId) [unique]
+  }
+}
+
+Table UserSession {
+  id           int           [pk, increment]
+  userId       int           [not null, ref: > User.id]
+  sessionToken varchar       [not null]
+  status       SessionStatus [not null]
+  expiresAt    datetime      [not null]
+  lastSeenAt   datetime
+  ipAddress    varchar
+  userAgent    varchar
+  createdAt    datetime      [not null]
+  revokedAt    datetime
+
+  Indexes {
+    sessionToken [unique]
+    (userId, status)
+  }
+}
+
+Table PasswordResetToken {
+  id         int      [pk, increment]
+  userId     int      [not null, ref: > User.id]
+  token      varchar  [not null, unique]
+  expiresAt  datetime [not null]
+  consumedAt datetime
+  createdAt  datetime [not null]
+}
+
+Table Team {
+  id          int       [pk, increment]
+  name        varchar   [not null]
+  ownerId     int       [not null, ref: > User.id]
+  createdAt   datetime  [not null]
+  updatedAt   datetime  [not null]
+  archivedAt  datetime
+  archivedById int      [ref: > User.id]
+  restorableUntil datetime // archivedAt + 30 days for FR-012 restore window
+  deletedAt   datetime  // soft delete
+}
+
+Table TeamMember {
+  id        int             [pk, increment]
+  teamId    int             [not null, ref: > Team.id]
+  userId    int             [not null, ref: > User.id]
+  role      TeamMemberRole  [not null]
+  joinedAt  datetime        [not null]
+
+  Indexes {
+    (teamId, userId) [unique]
+  }
+}
+
+Table TeamInvite {
+  id          int               [pk, increment]
+  teamId      int               [not null, ref: > Team.id]
+  email       varchar           [not null]
+  token       varchar           [not null, unique]
+  status      TeamInviteStatus  [not null]
+  invitedRole TeamMemberRole    [not null]
+  invitedById int               [not null, ref: > User.id]
+  resendCount int               [not null, default: 0]
+  resentAt    datetime
+  lastSentAt  datetime
+  expiresAt   datetime          [not null]
+  declinedAt  datetime
+  acceptedAt  datetime
+  acceptedByUserId int          [ref: > User.id]
+  createdAt   datetime          [not null]
+
+  Note: 'Tracks invite resends/role context so FR-013 can manage lifecycle.'
+}
+
+Table Project {
+  id          int       [pk, increment]
+  teamId      int       [not null, ref: > Team.id]
+  name        varchar   [not null]
+  description text
+  ownerId     int       [not null, ref: > User.id]
+  isArchived  bool      [not null, default: false]
+  archivedAt  datetime
+  archivedById int      [ref: > User.id]
+  createdAt   datetime  [not null]
+  updatedAt   datetime  [not null]
+  deletedAt   datetime  // soft delete
+}
+
+Table UserFavoriteProject {
+  id        int   [pk, increment]
+  userId    int   [not null, ref: > User.id]
+  projectId int   [not null, ref: > Project.id]
+
+  Indexes {
+    (userId, projectId) [unique]
+  }
+}
+
+Table Status {
+  id         int       [pk, increment]
+  projectId  int       [not null, ref: > Project.id]
+  name       varchar   [not null]
+  color      varchar   // e.g. hex
+  kind       StatusKind [not null]
+  position   int       [not null] // sort order in kanban column list
+  isDefault  bool      [not null, default: false] // default column for some flow
+  wipLimit   int       // nullable per-column WIP limit
+  createdAt  datetime  [not null]
+  updatedAt  datetime  [not null]
+  deletedAt  datetime  // soft delete for retired columns
+
+  Note: 'Max custom statuses per project handled in app logic to satisfy FR-053/FR-054.'
+}
+
+Table Label {
+  id         int       [pk, increment]
+  projectId  int       [not null, ref: > Project.id]
+  name       varchar   [not null]
+  color      varchar   // e.g. hex
+}
+
+Table Issue {
+  id              int           [pk, increment]
+  projectId       int           [not null, ref: > Project.id]
+  title           varchar       [not null]
+  description     text
+  statusId        int           [not null, ref: > Status.id]
+  assigneeUserId  int           [ref: > User.id] // nullable
+  priority        IssuePriority [not null]
+  dueDate         datetime      // nullable
+  createdById     int           [not null, ref: > User.id]
+  createdAt       datetime      [not null]
+  updatedAt       datetime      [not null]
+  completedAt     datetime      // set when entering DONE-kind status
+  deletedAt       datetime      // soft delete
+  order           int           // for kanban column ordering
+}
+
+Table IssueLabel {
+  issueId  int [not null, ref: > Issue.id]
+  labelId  int [not null, ref: > Label.id]
+
+  Indexes {
+    (issueId, labelId) [pk]
+  }
+}
+
+Table Subtask {
+  id       int     [pk, increment]
+  issueId  int     [not null, ref: > Issue.id]
+  title    varchar [not null]
+  isDone   bool    [not null, default: false]
+  position int     [not null]
+}
+
+Table IssueHistory {
+  id          int               [pk, increment]
+  issueId     int               [not null, ref: > Issue.id]
+  field       IssueHistoryField [not null]
+  oldValue    text              // serialized old value
+  newValue    text              // serialized new value
+  changedById int               [not null, ref: > User.id]
+  createdAt   datetime          [not null]
+}
+
+Table Comment {
+  id         int      [pk, increment]
+  issueId    int      [not null, ref: > Issue.id]
+  authorId   int      [not null, ref: > User.id]
+  content    text     [not null]
+  createdAt  datetime [not null]
+  updatedAt  datetime [not null]
+  deletedAt  datetime // soft delete
+}
+
+Table Notification {
+  id         int      [pk, increment]
+  userId     int      [not null, ref: > User.id]
+  type       varchar  [not null]
+  payload    json     // JSON payload for flexible data
+  entityType varchar  [not null] // MEMBER, PROJECT, ISSUE, TEAM, etc.
+  entityId   int      [not null]
+  readAt     datetime // null means unread
+  createdAt  datetime [not null]
+}
+
+Table TeamActivityLog {
+  id         int      [pk, increment]
+  teamId     int      [not null, ref: > Team.id]
+  type       varchar  [not null] // MEMBER_JOIN, ROLE_CHANGE, PROJECT_CREATED, etc.
+  actorId    int      [not null, ref: > User.id]
+  targetType varchar  [not null] // MEMBER|PROJECT|ISSUE|TEAM
+  targetId   int      // nullable / polymorphic, leave as plain int
+  metadata   json     // JSON metadata
+  createdAt  datetime [not null]
+}
+
+Table AIWorkArtifact {
+  id             int               [pk, increment]
+  issueId        int               [not null, ref: > Issue.id]
+  featureType    AIWorkFeatureType [not null]
+  content        text              [not null]
+  contentHash    varchar           // used for cache hits
+  model          varchar
+  promptVersion  varchar
+  generatedById  int               [ref: > User.id]
+  metadata       json
+  acceptedAt     datetime
+  invalidatedAt  datetime
+  createdAt      datetime          [not null]
+  updatedAt      datetime          [not null]
+}
+
+Table LabelRecommendation {
+  id           int     [pk, increment]
+  artifactId   int     [not null, ref: > AIWorkArtifact.id]
+  labelId      int     [not null, ref: > Label.id]
+  confidence   float   [not null]
+  isAccepted   bool    [not null, default: false]
+  createdAt    datetime [not null]
+
+  Indexes {
+    (artifactId, labelId) [unique]
+  }
+}
+
+Table IssueDuplicateCandidate {
+  id               int     [pk, increment]
+  artifactId       int     [not null, ref: > AIWorkArtifact.id]
+  baseIssueId      int     [not null, ref: > Issue.id]
+  duplicateIssueId int     [not null, ref: > Issue.id]
+  score            float   [not null]
+  createdAt        datetime [not null]
+
+  Indexes {
+    (artifactId, duplicateIssueId) [unique]
+  }
+}
+
+Table AIRateLimitWindow {
+  id           int                   [pk, increment]
+  userId       int                   [not null, ref: > User.id]
+  featureType  AIWorkFeatureType     [not null]
+  windowType   AIRateLimitWindowType [not null]
+  windowStart  datetime              [not null]
+  windowEnd    datetime              [not null]
+  limit        int                   [not null]
+  usageCount   int                   [not null]
+  lastUsedAt   datetime
+  createdAt    datetime              [not null]
+
+  Indexes {
+    (userId, featureType, windowType, windowStart) [unique]
+  }
+}
+ 
+
+Ref: "Issue"."id" < "Issue"."statusId"

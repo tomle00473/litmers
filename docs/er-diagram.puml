@@ -1,0 +1,352 @@
+@startuml
+left to right direction
+skinparam linetype ortho
+hide methods
+
+' Chen-style helper stereotypes
+!define REL_DIAMOND(name, label) class "label" as name << (D,#FEE9B2) >>
+
+' Enumerations
+enum TeamRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum IssuePriority {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum StatusKind {
+  DEFAULT
+  CUSTOM
+}
+
+' Core entities
+entity "users" as Users {
+  *id: uuid
+  --
+  email: varchar(255)
+  name: varchar(50)
+  profile_image_url: text
+  auth_provider: text
+  is_google_only: boolean
+  created_at: timestamptz
+  updated_at: timestamptz
+  deleted_at: timestamptz
+}
+
+entity "auth_credentials" as AuthCredentials {
+  *id: uuid
+  --
+  user_id: uuid
+  password_hash: text
+  password_updated_at: timestamptz
+  created_at: timestamptz
+  updated_at: timestamptz
+}
+
+entity "oauth_accounts" as OauthAccounts {
+  *id: uuid
+  --
+  user_id: uuid
+  provider: text
+  provider_account_id: text
+  access_token: text
+  refresh_token: text
+  scopes: text
+  expires_at: timestamptz
+  created_at: timestamptz
+  updated_at: timestamptz
+}
+
+entity "sessions" as Sessions {
+  *id: uuid
+  --
+  user_id: uuid
+  token: text
+  user_agent: text
+  ip_address: text
+  expires_at: timestamptz
+  created_at: timestamptz
+  revoked_at: timestamptz
+}
+
+entity "password_reset_tokens" as PasswordResetTokens {
+  *id: uuid
+  --
+  user_id: uuid
+  token: text
+  expires_at: timestamptz
+  used_at: timestamptz
+  created_at: timestamptz
+}
+
+entity "teams" as Teams {
+  *id: uuid
+  --
+  name: varchar(50)
+  owner_id: uuid
+  created_at: timestamptz
+  updated_at: timestamptz
+  deleted_at: timestamptz
+}
+
+entity "team_invites" as TeamInvites {
+  *id: uuid
+  --
+  team_id: uuid
+  email: varchar(255)
+  role: TeamRole
+  token: text
+  status: text
+  expires_at: timestamptz
+  invited_by: uuid
+  created_at: timestamptz
+}
+
+entity "team_activity_logs" as TeamActivityLogs {
+  *id: uuid
+  --
+  team_id: uuid
+  actor_user_id: uuid
+  event_type: text
+  target_type: text
+  target_id: uuid
+  meta: jsonb
+  created_at: timestamptz
+}
+
+entity "projects" as Projects {
+  *id: uuid
+  --
+  team_id: uuid
+  owner_id: uuid
+  name: varchar(100)
+  description: text
+  is_archived: boolean
+  archived_at: timestamptz
+  created_at: timestamptz
+  updated_at: timestamptz
+  deleted_at: timestamptz
+}
+
+entity "project_statuses" as ProjectStatuses {
+  *id: uuid
+  --
+  project_id: uuid
+  name: varchar(30)
+  color: varchar(7)
+  position: int
+  kind: StatusKind
+  wip_limit: int
+  is_default: boolean
+  created_at: timestamptz
+  updated_at: timestamptz
+  deleted_at: timestamptz
+}
+
+entity "project_labels" as ProjectLabels {
+  *id: uuid
+  --
+  project_id: uuid
+  name: varchar(30)
+  color: varchar(7)
+  created_at: timestamptz
+  updated_at: timestamptz
+  deleted_at: timestamptz
+}
+
+entity "issues" as Issues {
+  *id: uuid
+  --
+  project_id: uuid
+  reporter_user_id: uuid
+  assignee_user_id: uuid
+  status_id: uuid
+  title: varchar(200)
+  description: text
+  priority: IssuePriority
+  due_date: date
+  position: int
+  created_at: timestamptz
+  updated_at: timestamptz
+  deleted_at: timestamptz
+}
+
+entity "issue_subtasks" as IssueSubtasks {
+  *id: uuid
+  --
+  issue_id: uuid
+  title: varchar(200)
+  is_complete: boolean
+  position: int
+  created_at: timestamptz
+  updated_at: timestamptz
+}
+
+entity "issue_history" as IssueHistory {
+  *id: uuid
+  --
+  issue_id: uuid
+  actor_user_id: uuid
+  field: text
+  old_value: text
+  new_value: text
+  created_at: timestamptz
+}
+
+entity "issue_comments" as IssueComments {
+  *id: uuid
+  --
+  issue_id: uuid
+  author_user_id: uuid
+  content: text
+  created_at: timestamptz
+  updated_at: timestamptz
+  deleted_at: timestamptz
+}
+
+entity "notifications" as Notifications {
+  *id: uuid
+  --
+  user_id: uuid
+  type: text
+  entity_type: text
+  entity_id: uuid
+  payload: jsonb
+  read_at: timestamptz
+  created_at: timestamptz
+}
+
+entity "ai_issue_summaries" as AIIssueSummaries {
+  *id: uuid
+  --
+  issue_id: uuid
+  content_hash: text
+  summary: text
+  model: text
+  generated_by: uuid
+  generated_at: timestamptz
+  invalidated_at: timestamptz
+}
+
+entity "ai_issue_suggestions" as AIIssueSuggestions {
+  *id: uuid
+  --
+  issue_id: uuid
+  content_hash: text
+  suggestion: text
+  model: text
+  generated_by: uuid
+  generated_at: timestamptz
+  invalidated_at: timestamptz
+}
+
+entity "ai_label_recommendations" as AILabelRecommendations {
+  *id: uuid
+  --
+  project_id: uuid
+  issue_id: uuid
+  recommended_label_ids: jsonb
+  generated_by: uuid
+  generated_at: timestamptz
+  accepted_at: timestamptz
+}
+
+entity "ai_comment_summaries" as AICommentSummaries {
+  *id: uuid
+  --
+  issue_id: uuid
+  comment_count_snapshot: int
+  summary: text
+  model: text
+  generated_by: uuid
+  generated_at: timestamptz
+  invalidated_at: timestamptz
+}
+
+entity "ai_usage_counters" as AIUsageCounters {
+  *id: uuid
+  --
+  user_id: uuid
+  window_type: text
+  window_start: timestamptz
+  window_end: timestamptz
+  count: int
+  limit: int
+  created_at: timestamptz
+  updated_at: timestamptz
+}
+
+' Relationship diamonds (join tables)
+REL_DIAMOND(TeamMembersRel, team_members) {
+  id: uuid
+  role: TeamRole
+  joined_at: timestamptz
+  invited_by: uuid
+  created_at: timestamptz
+  updated_at: timestamptz
+}
+
+REL_DIAMOND(ProjectFavoritesRel, project_favorites) {
+  id: uuid
+  created_at: timestamptz
+}
+
+REL_DIAMOND(IssueLabelsRel, issue_labels) {
+  id: uuid
+  created_at: timestamptz
+}
+
+REL_DIAMOND(AIDuplicateMatchesRel, ai_duplicate_matches) {
+  id: uuid
+  score: decimal
+  created_at: timestamptz
+}
+
+' Connections (cardinality labels use quotes)
+AuthCredentials -- Users : "1"
+OauthAccounts -- Users : "N"
+Sessions -- Users : "N"
+PasswordResetTokens -- Users : "N"
+Teams -- Users : "owner"
+TeamMembersRel -- Users : "N"
+TeamMembersRel -- Teams : "1"
+TeamInvites -- Teams : "N"
+TeamInvites -- Users : "invited_by"
+TeamActivityLogs -- Teams : "N"
+TeamActivityLogs -- Users : "actor"
+Projects -- Teams : "N"
+Projects -- Users : "owner"
+ProjectStatuses -- Projects : "N"
+ProjectLabels -- Projects : "N"
+ProjectFavoritesRel -- Projects : "N"
+ProjectFavoritesRel -- Users : "N"
+Issues -- Projects : "N"
+Issues -- Users : "reporter"
+Issues -- Users : "assignee"
+Issues -- ProjectStatuses : "status"
+IssueSubtasks -- Issues : "N"
+IssueHistory -- Issues : "N"
+IssueHistory -- Users : "actor"
+IssueComments -- Issues : "N"
+IssueComments -- Users : "author"
+Notifications -- Users : "N"
+IssueLabelsRel -- Issues : "N"
+IssueLabelsRel -- ProjectLabels : "N"
+AIIssueSummaries -- Issues : "1"
+AIIssueSummaries -- Users : "generated_by"
+AIIssueSuggestions -- Issues : "1"
+AIIssueSuggestions -- Users : "generated_by"
+AILabelRecommendations -- Projects : "1"
+AILabelRecommendations -- Issues : "1"
+AILabelRecommendations -- Users : "generated_by"
+AICommentSummaries -- Issues : "1"
+AICommentSummaries -- Users : "generated_by"
+AIUsageCounters -- Users : "N"
+AIDuplicateMatchesRel -- Issues : "base"
+AIDuplicateMatchesRel -- Issues : "similar"
+@enduml

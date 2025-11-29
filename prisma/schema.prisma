@@ -1,0 +1,461 @@
+// Auto-generated Prisma schema aligned with docs/db.dbml
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TeamMemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum TeamInviteStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+}
+
+enum IssuePriority {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum IssueHistoryField {
+  STATUS
+  ASSIGNEE
+  PRIORITY
+  TITLE
+  DUE_DATE
+}
+
+enum StatusKind {
+  BACKLOG_DEFAULT
+  IN_PROGRESS_DEFAULT
+  DONE_DEFAULT
+  CUSTOM
+}
+
+enum CredentialType {
+  PASSWORD
+  MAGIC_LINK
+  API_KEY
+}
+
+enum OAuthProvider {
+  GOOGLE
+  GITHUB
+  MICROSOFT
+}
+
+enum SessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum AIWorkFeatureType {
+  SUMMARY
+  SUGGESTION
+  LABEL_RECOMMENDATION
+  DUPLICATE_DETECTION
+  COMMENT_SUMMARY
+}
+
+enum AIRateLimitWindowType {
+  PER_MINUTE
+  PER_DAY
+}
+
+model User {
+  id              Int       @id @default(autoincrement())
+  email           String    @unique
+  passwordHash    String?
+  name            String
+  profileImageUrl String?
+  googleId        String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  ownedTeams       Team[]                @relation("TeamOwner")
+  archivedTeams    Team[]                @relation("TeamArchivedBy")
+  memberships      TeamMember[]
+  invitesSent      TeamInvite[]          @relation("InviteSentBy")
+  invitesAccepted  TeamInvite[]          @relation("InviteAcceptedBy")
+  projectsOwned    Project[]             @relation("ProjectOwner")
+  archivedProjects Project[]             @relation("ProjectArchivedBy")
+  favoriteProjects UserFavoriteProject[]
+  rateLimitWindows AIRateLimitWindow[]
+  sessions         UserSession[]
+  credentials      AuthCredential[]
+  oauthAccounts    OAuthAccount[]
+  passwordResets   PasswordResetToken[]
+  issuesCreated    Issue[]               @relation("IssueCreatedBy")
+  issuesAssigned   Issue[]               @relation("IssueAssignee")
+  historyEntries   IssueHistory[]        @relation("HistoryChangedBy")
+  comments         Comment[]             @relation("CommentAuthor")
+  notifications    Notification[]        @relation("NotificationUser")
+  activityLogs     TeamActivityLog[]     @relation("ActivityActor")
+  aiArtifacts      AIWorkArtifact[]      @relation("AIArtifactGeneratedBy")
+}
+
+model AuthCredential {
+  id             Int            @id @default(autoincrement())
+  userId         Int
+  credentialType CredentialType
+  secretHash     String
+  secretSalt     String
+  version        Int            @default(1)
+  revokedAt      DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, credentialType])
+}
+
+model OAuthAccount {
+  id                Int           @id @default(autoincrement())
+  userId            Int
+  provider          OAuthProvider
+  providerAccountId String
+  accessToken       String?
+  refreshToken      String?
+  scopes            String?
+  expiresAt         DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([provider, providerAccountId])
+}
+
+model UserSession {
+  id           Int           @id @default(autoincrement())
+  userId       Int
+  sessionToken String        @unique
+  status       SessionStatus
+  expiresAt    DateTime
+  lastSeenAt   DateTime?
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime      @default(now())
+  revokedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, status])
+}
+
+model PasswordResetToken {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  token      String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model Team {
+  id              Int       @id @default(autoincrement())
+  name            String
+  ownerId         Int
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  archivedAt      DateTime?
+  archivedById    Int?
+  restorableUntil DateTime?
+  deletedAt       DateTime?
+
+  owner      User              @relation("TeamOwner", fields: [ownerId], references: [id])
+  archivedBy User?             @relation("TeamArchivedBy", fields: [archivedById], references: [id])
+  members    TeamMember[]
+  invites    TeamInvite[]
+  projects   Project[]
+  activity   TeamActivityLog[]
+
+  @@index([ownerId])
+}
+
+model TeamMember {
+  id       Int            @id @default(autoincrement())
+  teamId   Int
+  userId   Int
+  role     TeamMemberRole
+  joinedAt DateTime       @default(now())
+
+  team Team @relation(fields: [teamId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([teamId, userId])
+  @@index([userId])
+}
+
+model TeamInvite {
+  id               Int              @id @default(autoincrement())
+  teamId           Int
+  email            String
+  token            String           @unique
+  status           TeamInviteStatus
+  invitedRole      TeamMemberRole
+  invitedById      Int
+  resendCount      Int              @default(0)
+  resentAt         DateTime?
+  lastSentAt       DateTime?
+  expiresAt        DateTime
+  declinedAt       DateTime?
+  acceptedAt       DateTime?
+  acceptedByUserId Int?
+  createdAt        DateTime         @default(now())
+
+  team       Team  @relation(fields: [teamId], references: [id])
+  invitedBy  User  @relation("InviteSentBy", fields: [invitedById], references: [id])
+  acceptedBy User? @relation("InviteAcceptedBy", fields: [acceptedByUserId], references: [id])
+}
+
+model Project {
+  id           Int       @id @default(autoincrement())
+  teamId       Int
+  ownerId      Int
+  name         String
+  description  String?
+  isArchived   Boolean   @default(false)
+  archivedAt   DateTime?
+  archivedById Int?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  team       Team                  @relation(fields: [teamId], references: [id])
+  owner      User                  @relation("ProjectOwner", fields: [ownerId], references: [id])
+  archivedBy User?                 @relation("ProjectArchivedBy", fields: [archivedById], references: [id])
+  favorites  UserFavoriteProject[]
+  statuses   Status[]
+  labels     Label[]
+  issues     Issue[]
+
+  @@index([teamId])
+  @@index([ownerId])
+}
+
+model UserFavoriteProject {
+  id        Int @id @default(autoincrement())
+  userId    Int
+  projectId Int
+
+  user    User    @relation(fields: [userId], references: [id])
+  project Project @relation(fields: [projectId], references: [id])
+
+  @@unique([userId, projectId])
+}
+
+model Status {
+  id        Int        @id @default(autoincrement())
+  projectId Int
+  name      String
+  color     String?
+  kind      StatusKind
+  position  Int
+  isDefault Boolean    @default(false)
+  wipLimit  Int?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  deletedAt DateTime?
+
+  project Project @relation(fields: [projectId], references: [id])
+  issues  Issue[]
+}
+
+model Label {
+  id        Int     @id @default(autoincrement())
+  projectId Int
+  name      String
+  color     String?
+
+  project              Project               @relation(fields: [projectId], references: [id])
+  issues               IssueLabel[]
+  labelRecommendations LabelRecommendation[]
+}
+
+model Issue {
+  id             Int           @id @default(autoincrement())
+  projectId      Int
+  statusId       Int
+  title          String
+  description    String?
+  assigneeUserId Int?
+  priority       IssuePriority
+  dueDate        DateTime?
+  createdById    Int
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  completedAt    DateTime?
+  deletedAt      DateTime?
+  kanbanOrder    Int?          @map("order")
+
+  project                    Project                   @relation(fields: [projectId], references: [id])
+  status                     Status                    @relation(fields: [statusId], references: [id])
+  creator                    User                      @relation("IssueCreatedBy", fields: [createdById], references: [id])
+  assignee                   User?                     @relation("IssueAssignee", fields: [assigneeUserId], references: [id])
+  labels                     IssueLabel[]
+  subtasks                   Subtask[]
+  history                    IssueHistory[]
+  comments                   Comment[]
+  aiArtifacts                AIWorkArtifact[]
+  duplicateCandidatesBase    IssueDuplicateCandidate[] @relation("DuplicateBase")
+  duplicateCandidatesSimilar IssueDuplicateCandidate[] @relation("DuplicateSimilar")
+
+  @@index([projectId])
+  @@index([statusId])
+  @@index([assigneeUserId])
+}
+
+model IssueLabel {
+  issueId Int
+  labelId Int
+
+  issue Issue @relation(fields: [issueId], references: [id])
+  label Label @relation(fields: [labelId], references: [id])
+
+  @@id([issueId, labelId])
+}
+
+model Subtask {
+  id       Int     @id @default(autoincrement())
+  issueId  Int
+  title    String
+  isDone   Boolean @default(false)
+  position Int
+
+  issue Issue @relation(fields: [issueId], references: [id])
+}
+
+model IssueHistory {
+  id          Int               @id @default(autoincrement())
+  issueId     Int
+  field       IssueHistoryField
+  oldValue    String?
+  newValue    String?
+  changedById Int
+  createdAt   DateTime          @default(now())
+
+  issue     Issue @relation(fields: [issueId], references: [id])
+  changedBy User  @relation("HistoryChangedBy", fields: [changedById], references: [id])
+}
+
+model Comment {
+  id        Int       @id @default(autoincrement())
+  issueId   Int
+  authorId  Int
+  content   String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  issue  Issue @relation(fields: [issueId], references: [id])
+  author User  @relation("CommentAuthor", fields: [authorId], references: [id])
+}
+
+model Notification {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  type       String
+  payload    Json
+  entityType String
+  entityId   Int
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation("NotificationUser", fields: [userId], references: [id])
+}
+
+model TeamActivityLog {
+  id         Int      @id @default(autoincrement())
+  teamId     Int
+  type       String
+  actorId    Int
+  targetType String
+  targetId   Int?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  team  Team @relation(fields: [teamId], references: [id])
+  actor User @relation("ActivityActor", fields: [actorId], references: [id])
+}
+
+model AIWorkArtifact {
+  id            Int               @id @default(autoincrement())
+  issueId       Int
+  featureType   AIWorkFeatureType
+  content       String
+  contentHash   String?
+  model         String?
+  promptVersion String?
+  generatedById Int?
+  metadata      Json?
+  acceptedAt    DateTime?
+  invalidatedAt DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  issue                Issue                     @relation(fields: [issueId], references: [id])
+  generatedBy          User?                     @relation("AIArtifactGeneratedBy", fields: [generatedById], references: [id])
+  labelRecommendations LabelRecommendation[]
+  duplicateCandidates  IssueDuplicateCandidate[]
+}
+
+model LabelRecommendation {
+  id         Int      @id @default(autoincrement())
+  artifactId Int
+  labelId    Int
+  confidence Float
+  isAccepted Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  artifact AIWorkArtifact @relation(fields: [artifactId], references: [id])
+  label    Label          @relation(fields: [labelId], references: [id])
+
+  @@unique([artifactId, labelId])
+}
+
+model IssueDuplicateCandidate {
+  id               Int      @id @default(autoincrement())
+  artifactId       Int
+  baseIssueId      Int
+  duplicateIssueId Int
+  score            Float
+  createdAt        DateTime @default(now())
+
+  artifact       AIWorkArtifact @relation(fields: [artifactId], references: [id])
+  baseIssue      Issue          @relation("DuplicateBase", fields: [baseIssueId], references: [id])
+  duplicateIssue Issue          @relation("DuplicateSimilar", fields: [duplicateIssueId], references: [id])
+
+  @@unique([artifactId, duplicateIssueId])
+}
+
+model AIRateLimitWindow {
+  id          Int                   @id @default(autoincrement())
+  userId      Int
+  featureType AIWorkFeatureType
+  windowType  AIRateLimitWindowType
+  windowStart DateTime
+  windowEnd   DateTime
+  limit       Int
+  usageCount  Int
+  lastUsedAt  DateTime?
+  createdAt   DateTime              @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, featureType, windowType, windowStart])
+}
